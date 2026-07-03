@@ -55,9 +55,6 @@ class TabDirectorio(ctk.CTkFrame):
         btn_inactivar = ctk.CTkButton(bottom_frame, text="Inactivar", command=self.inactivar_proveedor, fg_color="#F39C12", hover_color="#D68910")
         btn_inactivar.pack(side="left", padx=10)
         
-        btn_eliminar = ctk.CTkButton(bottom_frame, text="Eliminar Proveedor", command=self.eliminar_proveedor, fg_color="#E74C3C", hover_color="#C0392B")
-        btn_eliminar.pack(side="right", padx=10)
-        
         self.lbl_alerta = ctk.CTkLabel(bottom_frame, text="", font=("Roboto", 14, "bold"))
         self.lbl_alerta.pack(side="right", padx=20)
 
@@ -115,21 +112,3 @@ class TabDirectorio(ctk.CTkFrame):
             proveedor["estado"] = "Inactivo"
             self.buscar_proveedores() 
             self.controller.mostrar_alerta(self.lbl_alerta, f"Proveedor '{proveedor['razon_social']}' inactivado.", "info")
-
-    def eliminar_proveedor(self):
-        selected = self.tree_proveedores.selection()
-        if not selected:
-            self.controller.mostrar_alerta(self.lbl_alerta, "Seleccione un proveedor de la tabla.", "error")
-            return
-            
-        ruc = str(self.tree_proveedores.item(selected[0])['values'][0])
-        proveedor = next((p for p in self.controller.proveedores if p["ruc"] == ruc), None)
-        
-        if proveedor:
-            if proveedor["historial_ingresos"] > 0:
-                mensaje = f"No se puede eliminar a '{proveedor['razon_social']}' porque tiene un historial de {proveedor['historial_ingresos']} ingresos de mercadería. Intente inactivarlo en su lugar."
-                self.controller.mostrar_dialogo_eliminacion(mensaje)
-            else:
-                self.controller.proveedores.remove(proveedor)
-                self.controller.actualizar_vistas_proveedores()
-                self.controller.mostrar_alerta(self.lbl_alerta, "Proveedor eliminado exitosamente.", "exito")

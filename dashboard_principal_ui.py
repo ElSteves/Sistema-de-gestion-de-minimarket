@@ -41,13 +41,25 @@ ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("green")
 
 class DashboardPrincipal(ctk.CTk):
-    def __init__(self):
+    def __init__(self, usuario_actual: dict = None):
         super().__init__()
+
+        # Usuario autenticado recibido desde el login
+        self.usuario_actual = usuario_actual or {"nombres": "Invitado", "rol": "Sin Rol"}
 
         # 1. Configuración de la Ventana Principal
         self.title("SGMVC - Sistema de Gestión de Minimarket")
         self.geometry("1280x720")
         self.minsize(1024, 768)
+
+        # Maximizar ventana por defecto (Compatible con Linux/Windows)
+        try:
+            self.attributes('-zoomed', True)
+        except Exception:
+            try:
+                self.state('zoomed')
+            except Exception:
+                pass
 
         # Configuración del Grid Principal
         self.grid_rowconfigure(0, weight=1) # Fila principal (Sidebar + Área central)
@@ -133,7 +145,10 @@ class DashboardPrincipal(ctk.CTk):
         self.top_bar.grid(row=0, column=0, sticky="ew")
         
         # Info de Usuario
-        self.lbl_usuario = ctk.CTkLabel(self.top_bar, text="👤 Admin - Darwin", font=("Roboto", 15, "bold"), text_color="#3498DB")
+        nombre = self.usuario_actual.get("nombres", "Usuario")
+        rol    = self.usuario_actual.get("rol", "")
+        icono  = "👑" if rol == "Administrador" else "👤"
+        self.lbl_usuario = ctk.CTkLabel(self.top_bar, text=f"{icono} {nombre}  |  {rol}", font=("Roboto", 15, "bold"), text_color="#3498DB")
         self.lbl_usuario.pack(side="left", padx=20, pady=15)
 
         # Reloj
@@ -239,5 +254,7 @@ class DashboardPrincipal(ctk.CTk):
             self.switch_tema.configure(text="Modo Claro")
 
 if __name__ == "__main__":
-    app = DashboardPrincipal()
+    # El punto de entrada principal es login_ui.py.
+    # Este bloque permite ejecutar el dashboard de forma independiente (solo para pruebas).
+    app = DashboardPrincipal(usuario_actual={"nombres": "Dev", "rol": "Administrador"})
     app.mainloop()
