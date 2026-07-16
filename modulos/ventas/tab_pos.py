@@ -18,6 +18,10 @@ class TabPOS(ctk.CTkFrame):
 
     def toggle_estado_pos(self, estado):
         self.toggle_widget_state(self.frame_pos, estado)
+        # El botón de nuevo cliente siempre debe estar disponible.
+        boton = getattr(self, "btn_nuevo_cliente", None)
+        if boton is not None:
+            boton.configure(state="normal")
 
     def setup_ui(self):
         # --- SECCIÓN SUPERIOR: CAJA ---
@@ -30,8 +34,13 @@ class TabPOS(ctk.CTkFrame):
         self.entry_monto_ini = ctk.CTkEntry(frame_caja, placeholder_text="Monto Inicial ($)", width=120)
         self.entry_monto_ini.pack(side="left", padx=10)
         
-        self.entry_cajero = ctk.CTkEntry(frame_caja, placeholder_text="Nombre de Cajero", width=150)
-        self.entry_cajero.pack(side="left", padx=10)
+        self.lbl_cajero_sesion = ctk.CTkLabel(
+            frame_caja,
+            text="Cajero: sesión actual",
+            font=("Roboto", 13, "bold"),
+            text_color="#3498DB",
+        )
+        self.lbl_cajero_sesion.pack(side="left", padx=15)
         
         self.btn_abrir_caja = ctk.CTkButton(frame_caja, text="Abrir Caja", command=self.abrir_caja, fg_color="#27AE60", hover_color="#2ECC71")
         self.btn_abrir_caja.pack(side="left", padx=10)
@@ -39,8 +48,28 @@ class TabPOS(ctk.CTkFrame):
         self.btn_cerrar_caja = ctk.CTkButton(frame_caja, text="Cierre de Caja", command=self.cerrar_caja, fg_color="#E74C3C", hover_color="#C0392B", state="disabled")
         self.btn_cerrar_caja.pack(side="left", padx=10)
         
-        self.lbl_estado_caja = ctk.CTkLabel(frame_caja, text="CAJA CERRADA", font=("Roboto", 16, "bold"), text_color="#E74C3C")
-        self.lbl_estado_caja.pack(side="right", padx=20)
+        estado_caja_frame = ctk.CTkFrame(frame_caja, fg_color="transparent")
+        estado_caja_frame.pack(side="right", padx=20, pady=4)
+
+        self.btn_pagar_superior = ctk.CTkButton(
+            estado_caja_frame,
+            text="Pagar y ver factura",
+            width=175,
+            height=30,
+            fg_color="#F39C12",
+            hover_color="#D68910",
+            state="disabled",
+            command=self.confirmar_venta,
+        )
+        self.btn_pagar_superior.pack(pady=(0, 3))
+
+        self.lbl_estado_caja = ctk.CTkLabel(
+            estado_caja_frame,
+            text="CAJA CERRADA",
+            font=("Roboto", 16, "bold"),
+            text_color="#E74C3C",
+        )
+        self.lbl_estado_caja.pack()
 
         # --- SECCIÓN CENTRAL: POS ---
         self.frame_pos = ctk.CTkFrame(self, fg_color="transparent")
@@ -55,6 +84,7 @@ class TabPOS(ctk.CTkFrame):
         lbl_prod.grid(row=0, column=0, padx=5, pady=5, sticky="e")
         self.entry_buscar_prod = ctk.CTkEntry(frame_buscadores, placeholder_text="Código o Nombre...", width=200)
         self.entry_buscar_prod.grid(row=0, column=1, padx=5, pady=5)
+        self.entry_buscar_prod.bind("<Return>", self.agregar_al_carrito_desde_teclado)
         
         lbl_cant = ctk.CTkLabel(frame_buscadores, text="Cant:")
         lbl_cant.grid(row=0, column=2, padx=5, pady=5, sticky="e")
@@ -73,13 +103,24 @@ class TabPOS(ctk.CTkFrame):
         self.combo_cliente = ctk.CTkComboBox(frame_buscadores, values=valores_cli, width=200)
         self.combo_cliente.set(valores_cli[2] if len(valores_cli) > 2 else "") 
         self.combo_cliente.grid(row=1, column=1, padx=5, pady=5)
+        self.combo_cliente.bind("<Button-1>", self._refrescar_clientes_al_abrir)
+
+        self.btn_nuevo_cliente = ctk.CTkButton(
+            frame_buscadores,
+            text="Añadir cliente",
+            width=125,
+            fg_color="#3498DB",
+            hover_color="#2980B9",
+            command=self.abrir_nuevo_cliente,
+        )
+        self.btn_nuevo_cliente.grid(row=1, column=4, padx=5, pady=5)
         
         self.chk_cons_final = ctk.CTkCheckBox(frame_buscadores, text="Consumidor Final", command=self.toggle_consumidor_final)
         self.chk_cons_final.select()
         self.chk_cons_final.grid(row=1, column=2, columnspan=2, padx=10, pady=5, sticky="w")
         
         self.lbl_alerta_pos = ctk.CTkLabel(frame_buscadores, text="", font=("Roboto", 13, "bold"))
-        self.lbl_alerta_pos.grid(row=1, column=4, padx=15)
+        self.lbl_alerta_pos.grid(row=2, column=0, columnspan=5, padx=15, pady=(0, 4))
 
         # Tabla Carrito
         columns = ("codigo", "producto", "cantidad", "precio_u", "total")
@@ -89,52 +130,146 @@ class TabPOS(ctk.CTkFrame):
         self.tree_carrito.heading("cantidad", text="Cant.")
         self.tree_carrito.heading("precio_u", text="Precio U.")
         self.tree_carrito.heading("total", text="Total")
-        
+
         self.tree_carrito.column("codigo", width=100, anchor="center")
         self.tree_carrito.column("producto", width=350)
         self.tree_carrito.column("cantidad", width=80, anchor="center")
         self.tree_carrito.column("precio_u", width=100, anchor="e")
         self.tree_carrito.column("total", width=100, anchor="e")
-        
+
         scrollbar = ttk.Scrollbar(self.frame_pos, orient="vertical", command=self.tree_carrito.yview)
         self.tree_carrito.configure(yscrollcommand=scrollbar.set)
         self.tree_carrito.pack(side="top", fill="both", expand=True, pady=10)
-        
-        # --- SECCIÓN INFERIOR: TOTALES ---
+
+        # Sección inferior: totales y pago
         frame_totales = ctk.CTkFrame(self.frame_pos)
+        frame_totales.configure(height=155)
         frame_totales.pack(fill="x", pady=5)
-        
+        frame_totales.pack_propagate(False)
+
         frame_pago = ctk.CTkFrame(frame_totales, fg_color="transparent")
-        frame_pago.pack(side="left", padx=20, pady=10)
-        
+        frame_pago.pack(side="left", fill="y", padx=20, pady=10)
+
         ctk.CTkLabel(frame_pago, text="Método de Pago:").pack(anchor="w")
-        self.combo_pago = ctk.CTkOptionMenu(frame_pago, values=["Efectivo", "Tarjeta de Débito/Crédito", "Transferencia"])
+        self.combo_pago = ctk.CTkOptionMenu(
+            frame_pago,
+            values=["Efectivo", "Tarjeta de Débito/Crédito", "Transferencia"],
+        )
         self.combo_pago.pack(pady=5)
-        
-        self.btn_confirmar = ctk.CTkButton(frame_pago, text="Confirmar Venta e Imprimir Comprobante", height=50, font=("Roboto", 14, "bold"), fg_color="#F39C12", hover_color="#D68910", command=self.confirmar_venta)
-        self.btn_confirmar.pack(pady=10)
-        
+
+        self.btn_pagar = ctk.CTkButton(
+            frame_pago,
+            text="Pagar y ver factura",
+            height=50,
+            font=("Roboto", 14, "bold"),
+            fg_color="#F39C12",
+            hover_color="#D68910",
+            command=self.confirmar_venta,
+        )
+        self.btn_pagar.pack(pady=10)
+
         frame_montos = ctk.CTkFrame(frame_totales, fg_color="#1E272E", corner_radius=10)
-        frame_montos.pack(side="right", padx=20, pady=10, ipadx=10, ipady=10)
-        
+        frame_montos.pack(side="right", fill="y", padx=20, pady=10, ipadx=10, ipady=10)
+
         self.lbl_subtotal = ctk.CTkLabel(frame_montos, text="Subtotal: $0.00", font=("Roboto", 14))
         self.lbl_subtotal.pack(anchor="e", pady=2)
-        
-        self.lbl_descuento = ctk.CTkLabel(frame_montos, text="Descuento: $0.00", font=("Roboto", 14), text_color="#2ECC71")
+
+        self.lbl_descuento = ctk.CTkLabel(
+            frame_montos,
+            text="Descuento: $0.00",
+            font=("Roboto", 14),
+            text_color="#2ECC71",
+        )
         self.lbl_descuento.pack(anchor="e", pady=2)
-        
+
         self.lbl_iva = ctk.CTkLabel(frame_montos, text="IVA (15%): $0.00", font=("Roboto", 14))
         self.lbl_iva.pack(anchor="e", pady=2)
-        
-        self.lbl_total_pagar = ctk.CTkLabel(frame_montos, text="Total a Pagar: $0.00", font=("Roboto", 24, "bold"), text_color="#F1C40F")
+
+        self.lbl_total_pagar = ctk.CTkLabel(
+            frame_montos,
+            text="Total a Pagar: $0.00",
+            font=("Roboto", 24, "bold"),
+            text_color="#F1C40F",
+        )
         self.lbl_total_pagar.pack(anchor="e", pady=10)
+
+    def _refrescar_clientes_al_abrir(self, _event=None):
+        """Actualiza clientes justo antes de abrir el selector del POS."""
+        self.actualizar_clientes()
+        return None
+
+    def actualizar_clientes(self):
+        """Recarga clientes desde la base de datos y actualiza el combo."""
+        try:
+            self.controller.refrescar_datos()
+            self.controller.mostrar_alerta_temporal(
+                self.lbl_alerta_pos,
+                "Clientes actualizados correctamente.",
+                "exito",
+            )
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo actualizar clientes en ventas: {exc}")
+            self.controller.mostrar_alerta_temporal(
+                self.lbl_alerta_pos,
+                f"Error al actualizar clientes: {exc}",
+                "error",
+            )
+
+    def actualizar_productos(self):
+        """Recarga el catálogo y el stock desde la base de datos."""
+        try:
+            self.controller.refrescar_datos()
+            self.controller.mostrar_alerta_temporal(
+                self.lbl_alerta_pos,
+                "Productos actualizados correctamente.",
+                "exito",
+            )
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo actualizar productos en ventas: {exc}")
+            self.controller.mostrar_alerta_temporal(
+                self.lbl_alerta_pos,
+                f"Error al actualizar productos: {exc}",
+                "error",
+            )
+
+    def abrir_nuevo_cliente(self):
+        dashboard = getattr(self.controller, "dashboard", None)
+        if dashboard is None:
+            self.controller.mostrar_alerta_temporal(
+                self.lbl_alerta_pos,
+                "Abra este módulo desde la pantalla principal.",
+                "error",
+            )
+            return
+        dashboard.abrir_clientes_para_registro()
+
+    def actualizar_selector_clientes(self):
+        """Sincroniza el combo con los clientes activos del controlador."""
+        valores_cli = [f"{c['cedula']} - {c['nombre']}" for c in self.controller.clientes]
+        if not any("9999999999" in valor for valor in valores_cli):
+            valores_cli.append("9999999999 - Consumidor Final")
+
+        valor_actual = self.combo_cliente.get() if hasattr(self, "combo_cliente") else ""
+        self.combo_cliente.configure(values=valores_cli)
+        if valor_actual in valores_cli:
+            self.combo_cliente.set(valor_actual)
+        elif valores_cli:
+            self.combo_cliente.set(valores_cli[-1])
+
+    def obtener_nombre_cajero(self):
+        usuario = getattr(self.controller, "usuario_actual", None) or {}
+        nombre = f"{usuario.get('nombres', '')} {usuario.get('apellidos', '')}".strip()
+        return nombre or usuario.get("usuario") or "Cajero de sesión"
+
+    def actualizar_cajero_sesion(self):
+        if hasattr(self, "lbl_cajero_sesion"):
+            self.lbl_cajero_sesion.configure(text=f"Cajero: {self.obtener_nombre_cajero()}")
 
     def abrir_caja(self):
         monto = self.entry_monto_ini.get().strip()
-        cajero = self.entry_cajero.get().strip()
         
-        if not monto or not cajero:
-            self.controller.mostrar_popup("Error", "Debe ingresar el Monto Inicial y el Nombre del Cajero para aperturar la caja.")
+        if not monto:
+            self.controller.mostrar_popup("Error", "Debe ingresar el monto inicial para aperturar la caja.")
             return
             
         try:
@@ -143,14 +278,14 @@ class TabPOS(ctk.CTkFrame):
             self.controller.mostrar_popup("Error", "El monto inicial debe ser un número válido.")
             return
             
-        self.controller.cajero_actual = cajero
+        self.controller.cajero_actual = self.obtener_nombre_cajero()
         self.controller.caja_abierta = True
         
         self.lbl_estado_caja.configure(text="CAJA ABIERTA", text_color="#2ECC71")
         self.btn_abrir_caja.configure(state="disabled")
         self.entry_monto_ini.configure(state="disabled")
-        self.entry_cajero.configure(state="disabled")
         self.btn_cerrar_caja.configure(state="normal")
+        self.btn_pagar_superior.configure(state="normal")
         
         self.toggle_estado_pos("normal")
         self.controller.mostrar_alerta_temporal(self.lbl_alerta_pos, "Caja aperturada. POS habilitado.", "exito")
@@ -210,9 +345,8 @@ class TabPOS(ctk.CTkFrame):
             self.btn_abrir_caja.configure(state="normal")
             self.entry_monto_ini.configure(state="normal")
             self.entry_monto_ini.delete(0, 'end')
-            self.entry_cajero.configure(state="normal")
-            self.entry_cajero.delete(0, 'end')
             self.btn_cerrar_caja.configure(state="disabled")
+            self.btn_pagar_superior.configure(state="disabled")
             
             self.controller.carrito.clear()
             self.actualizar_carrito_ui()
@@ -234,7 +368,7 @@ class TabPOS(ctk.CTkFrame):
             self.combo_cliente.configure(state="normal")
 
     def agregar_al_carrito(self):
-        busqueda = self.entry_buscar_prod.get().strip().lower()
+        busqueda = self.entry_buscar_prod.get().strip().lower().replace(" ", "")
         cant_str = self.entry_cant.get().strip()
         
         if not busqueda:
@@ -248,7 +382,15 @@ class TabPOS(ctk.CTkFrame):
             self.controller.mostrar_alerta_temporal(self.lbl_alerta_pos, "Error: Cantidad inválida.", "error")
             return
             
-        producto = next((p for p in self.controller.productos if p["codigo"] == busqueda or busqueda in p["nombre"].lower()), None)
+        producto = next(
+            (
+                p for p in self.controller.productos
+                if p["codigo"].lower() == busqueda
+                or p.get("codigo_barras", "").lower() == busqueda
+                or busqueda in p["nombre"].lower()
+            ),
+            None,
+        )
         
         if not producto:
             self.controller.mostrar_alerta_temporal(self.lbl_alerta_pos, "Error: Código de barras no encontrado.", "error")
@@ -272,10 +414,22 @@ class TabPOS(ctk.CTkFrame):
                 "total": cant * producto["precio"]
             })
             
+        # Reproducir sonido de escaneo (Beep de alta frecuencia y corta duración)
+        try:
+            import winsound
+            winsound.Beep(2000, 150)  # 2000 Hz por 150 ms (sonido tipo scanner de código de barras)
+        except Exception as e:
+            print(f"[SGMVC] No se pudo reproducir el sonido: {e}")
+            
         self.entry_buscar_prod.delete(0, 'end')
         self.entry_cant.delete(0, 'end')
         self.entry_cant.insert(0, "1")
         self.actualizar_carrito_ui()
+
+    def agregar_al_carrito_desde_teclado(self, _event=None):
+        """Agrega el producto al presionar Enter en el campo de búsqueda."""
+        self.agregar_al_carrito()
+        return "break"
 
     def actualizar_carrito_ui(self):
         for item in self.tree_carrito.get_children():
@@ -305,7 +459,24 @@ class TabPOS(ctk.CTkFrame):
             return
             
         cliente_str = self.combo_cliente.get()
+        cliente_cedula = cliente_str.split(" - ")[0] if " - " in cliente_str else "9999999999"
         cliente_nombre = cliente_str.split(" - ")[1] if " - " in cliente_str else "Consumidor Final"
+
+        items_factura = [
+            {
+                "codigo": item["producto"]["codigo"],
+                "nombre": item["producto"]["nombre"],
+                "cantidad": item["cantidad"],
+                "precio": item["producto"]["precio"],
+                "total": item["total"],
+            }
+            for item in self.controller.carrito
+        ]
+        subtotal_factura = sum(item["total"] for item in items_factura)
+        descuento_factura = self.controller.descuento_actual
+        iva_factura = max(0, subtotal_factura - descuento_factura) * 0.15
+        total_factura = max(0, subtotal_factura - descuento_factura) + iva_factura
+        fecha_factura = datetime.now()
         
         for item in self.controller.carrito:
             item["producto"]["stock"] -= item["cantidad"]
@@ -314,7 +485,7 @@ class TabPOS(ctk.CTkFrame):
         
         nueva_venta = {
             "numero": num_comprobante,
-            "fecha": datetime.now().strftime("%Y-%m-%d"),
+            "fecha": fecha_factura.strftime("%Y-%m-%d"),
             "cliente": cliente_nombre,
             "cajero": self.controller.cajero_actual,
             "total": self.controller.total_actual,
@@ -323,15 +494,143 @@ class TabPOS(ctk.CTkFrame):
         }
         self.controller.historial_ventas.append(nueva_venta)
         
-        recibo = f"""===== COMPROBANTE DE VENTA =====\n{num_comprobante}\nFecha: {nueva_venta['fecha']}\nCliente: {cliente_nombre}\nCajero: {self.controller.cajero_actual}\nMétodo: {self.combo_pago.get()}\n--------------------------------\n"""
-        for item in self.controller.carrito:
-            recibo += f"{item['cantidad']}x {item['producto']['nombre']} ... ${item['total']:.2f}\n"
-        recibo += f"--------------------------------\nTotal a Pagar: ${self.controller.total_actual:.2f}\n================================"
-        print("\n" + recibo + "\n")
-        
         self.controller.carrito.clear()
         self.controller.descuento_actual = 0.0
         self.actualizar_carrito_ui()
         
         self.controller.actualizar_vistas_post_venta()
-        self.controller.mostrar_popup("Venta Exitosa", f"Se ha registrado la venta exitosamente.\n\nComprobante {num_comprobante} impreso en consola.")
+        self.mostrar_factura(
+            nueva_venta,
+            items_factura,
+            cliente_cedula,
+            fecha_factura,
+            subtotal_factura,
+            descuento_factura,
+            iva_factura,
+            total_factura,
+        )
+
+    def mostrar_factura(
+        self,
+        venta,
+        items,
+        cliente_cedula,
+        fecha,
+        subtotal,
+        descuento,
+        iva,
+        total,
+    ):
+        """Muestra el comprobante de la venta con formato de factura."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(f"Factura {venta['numero']}")
+        dialog.geometry("680x720")
+        dialog.minsize(620, 650)
+        dialog.transient(self.winfo_toplevel())
+        dialog.grab_set()
+
+        factura = ctk.CTkFrame(dialog, fg_color="#F8F9FA", corner_radius=0)
+        factura.pack(fill="both", expand=True, padx=18, pady=18)
+
+        encabezado = ctk.CTkFrame(factura, fg_color="#1F2933", corner_radius=0)
+        encabezado.pack(fill="x")
+        ctk.CTkLabel(
+            encabezado,
+            text="VÍVERES EL CARRIZAL",
+            font=("Roboto", 24, "bold"),
+            text_color="white",
+        ).pack(pady=(18, 2))
+        ctk.CTkLabel(
+            encabezado,
+            text="FACTURA / COMPROBANTE DE VENTA",
+            font=("Roboto", 13, "bold"),
+            text_color="#8BE28B",
+        ).pack(pady=(0, 18))
+
+        datos = ctk.CTkFrame(factura, fg_color="#E9ECEF", corner_radius=0)
+        datos.pack(fill="x", pady=(12, 8), padx=12)
+        datos.grid_columnconfigure(1, weight=1)
+        datos.grid_columnconfigure(3, weight=1)
+        campos = [
+            ("N. comprobante", venta["numero"]),
+            ("Fecha", fecha.strftime("%d/%m/%Y %H:%M")),
+            ("Cliente", venta["cliente"]),
+            ("Cédula/RUC", cliente_cedula),
+            ("Cajero", venta["cajero"]),
+            ("Pago", self.combo_pago.get()),
+        ]
+        for indice, (etiqueta, valor) in enumerate(campos):
+            fila = indice // 2
+            columna = (indice % 2) * 2
+            ctk.CTkLabel(
+                datos,
+                text=f"{etiqueta}:",
+                font=("Roboto", 11, "bold"),
+                text_color="#343A40",
+            ).grid(row=fila, column=columna, padx=(12, 4), pady=7, sticky="e")
+            ctk.CTkLabel(
+                datos,
+                text=valor,
+                font=("Roboto", 11),
+                text_color="#343A40",
+                anchor="w",
+            ).grid(row=fila, column=columna + 1, padx=(0, 12), pady=7, sticky="ew")
+
+        detalle = ctk.CTkFrame(factura, fg_color="white", corner_radius=0)
+        detalle.pack(fill="both", expand=True, padx=12, pady=8)
+        detalle.grid_columnconfigure(1, weight=1)
+        encabezados = [(0, "Código", "w"), (1, "Descripción", "w"), (2, "Cant.", "e"), (3, "P. unitario", "e"), (4, "Importe", "e")]
+        for columna, texto, ancla in encabezados:
+            ctk.CTkLabel(
+                detalle,
+                text=texto,
+                font=("Roboto", 11, "bold"),
+                text_color="#FFFFFF",
+                fg_color="#2F855A",
+                anchor=ancla,
+            ).grid(row=0, column=columna, padx=1, pady=1, sticky="ew")
+
+        for fila, item in enumerate(items, start=1):
+            valores = (
+                item["codigo"],
+                item["nombre"],
+                str(item["cantidad"]),
+                f"${item['precio']:.2f}",
+                f"${item['total']:.2f}",
+            )
+            for columna, valor in enumerate(valores):
+                ctk.CTkLabel(
+                    detalle,
+                    text=valor,
+                    text_color="#343A40",
+                    anchor="w" if columna in (0, 1) else "e",
+                ).grid(row=fila, column=columna, padx=8, pady=6, sticky="ew")
+
+        totales = ctk.CTkFrame(factura, fg_color="#E9ECEF", corner_radius=0)
+        totales.pack(fill="x", padx=12, pady=(8, 12))
+        for fila, (etiqueta, valor, color, fuente) in enumerate([
+            ("Subtotal", subtotal, "#343A40", ("Roboto", 12)),
+            ("Descuento", descuento, "#2F855A", ("Roboto", 12)),
+            ("IVA 15%", iva, "#343A40", ("Roboto", 12)),
+            ("TOTAL A PAGAR", total, "#1F2933", ("Roboto", 18, "bold")),
+        ]):
+            ctk.CTkLabel(
+                totales,
+                text=f"{etiqueta}:",
+                font=fuente,
+                text_color=color,
+            ).grid(row=fila, column=0, padx=20, pady=4, sticky="e")
+            ctk.CTkLabel(
+                totales,
+                text=f"${valor:.2f}",
+                font=fuente,
+                text_color=color,
+            ).grid(row=fila, column=1, padx=20, pady=4, sticky="e")
+
+        ctk.CTkLabel(
+            factura,
+            text="Gracias por su compra",
+            font=("Roboto", 11, "italic"),
+            text_color="#6C757D",
+        ).pack(pady=(0, 8))
+        ctk.CTkButton(dialog, text="Cerrar factura", command=dialog.destroy, width=140).pack(pady=(0, 12))

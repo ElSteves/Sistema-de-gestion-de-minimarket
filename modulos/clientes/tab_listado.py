@@ -1,5 +1,6 @@
 import customtkinter as ctk
 from tkinter import ttk
+from modulos.db import repositories as db
 
 class TabListado(ctk.CTkFrame):
     def __init__(self, master, controller, **kwargs):
@@ -131,8 +132,17 @@ class TabListado(ctk.CTkFrame):
         cliente = next((c for c in self.controller.clientes if c["cedula"] == cedula), None)
         
         if cliente:
-            cliente["estado"] = "Inactivo"
-            self.cargar_tabla_clientes(self.controller.clientes)
+            if getattr(self.controller, "usando_base_datos", False):
+                try:
+                    cliente["estado"] = "Inactivo"
+                    db.actualizar_cliente(cliente)
+                    self.controller.actualizar_tablas()
+                except Exception as exc:
+                    self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                    return
+            else:
+                cliente["estado"] = "Inactivo"
+                self.cargar_tabla_clientes(self.controller.clientes)
             self.controller.mostrar_alerta(self.lbl_alerta, f"Cliente {cliente['nombres']} inactivado.", "info")
 
     def eliminar_cliente(self):
@@ -148,6 +158,14 @@ class TabListado(ctk.CTkFrame):
             if cliente["facturas"] > 0:
                 self.controller.mostrar_alerta(self.lbl_alerta, f"Error: El cliente tiene {cliente['facturas']} facturas asociadas.", "error")
             else:
-                self.controller.clientes.remove(cliente)
-                self.cargar_tabla_clientes(self.controller.clientes)
+                if getattr(self.controller, "usando_base_datos", False):
+                    try:
+                        db.eliminar_cliente(cedula)
+                        self.controller.actualizar_tablas()
+                    except Exception as exc:
+                        self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                        return
+                else:
+                    self.controller.clientes.remove(cliente)
+                    self.cargar_tabla_clientes(self.controller.clientes)
                 self.controller.mostrar_alerta(self.lbl_alerta, "Cliente eliminado exitosamente.", "exito")

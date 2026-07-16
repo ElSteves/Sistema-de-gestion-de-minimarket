@@ -11,6 +11,11 @@ if __name__ == "__main__":
 from modulos.administracion.tab_perifericos import TabPerifericos
 from modulos.administracion.tab_backup import TabBackup
 from modulos.administracion.tab_auditoria import TabAuditoria
+from modulos.usuarios.tab_registro import TabRegistro as TabRegistroUsuario
+from modulos.usuarios.tab_listado import TabListado as TabListadoUsuarios
+from modulos.usuarios.tab_config import TabConfig
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 class AdministracionModulo(ctk.CTkFrame):
     def __init__(self, master=None, **kwargs):
@@ -23,6 +28,11 @@ class AdministracionModulo(ctk.CTkFrame):
             {"usuario": "Cajera_1", "accion": "Respaldo Automático (Cierre Caja)", "fecha": "2023-10-15 18:05:40"},
             {"usuario": "Sistema", "accion": "Respaldo Automático (Cierre Caja)", "fecha": "2023-10-16 18:10:12"}
         ]
+        self.usuarios_db = [
+            {"id": 1, "nombres": "Ana María", "apellidos": "López", "cedula": "0912345678", "usuario": "admin", "clave": "admin123", "rol": "Administrador", "estado": "Activo"},
+            {"id": 2, "nombres": "Carlos José", "apellidos": "Pérez", "cedula": "0987654321", "usuario": "cajero1", "clave": "cajero123", "rol": "Cajero", "estado": "Activo"},
+        ]
+        self.usando_base_datos = self.cargar_datos_usuarios()
         
         # Títulos
         titulo_principal = ctk.CTkLabel(self, text="Sistema de Gestión - Víveres el Carrizal", font=("Roboto", 24, "bold"))
@@ -38,6 +48,8 @@ class AdministracionModulo(ctk.CTkFrame):
         self.tab1 = self.tabview.add("Estado y Periféricos")
         self.tab2 = self.tabview.add("Backup & Restore")
         self.tab3 = self.tabview.add("Auditoría (Seguridad)")
+        self.tab4 = self.tabview.add("Usuarios")
+        self.tab5 = self.tabview.add("Configuración")
         
         # Estilos Treeview
         self.style_treeview()
@@ -51,6 +63,18 @@ class AdministracionModulo(ctk.CTkFrame):
         
         self.vista_auditoria = TabAuditoria(self.tab3, controller=self)
         self.vista_auditoria.pack(fill="both", expand=True)
+
+        self.usuarios_tabview = ctk.CTkTabview(self.tab4)
+        self.usuarios_tabview.pack(fill="both", expand=True)
+        usuarios_registro_tab = self.usuarios_tabview.add("Registrar Empleado")
+        usuarios_listado_tab = self.usuarios_tabview.add("Listado de Empleados")
+        self.vista_usuarios_registro = TabRegistroUsuario(usuarios_registro_tab, controller=self)
+        self.vista_usuarios_registro.pack(fill="both", expand=True)
+        self.vista_listado = TabListadoUsuarios(usuarios_listado_tab, controller=self)
+        self.vista_listado.pack(fill="both", expand=True)
+
+        self.vista_config = TabConfig(self.tab5, controller=self)
+        self.vista_config.pack(fill="both", expand=True)
         
         # Cargas iniciales
         self.actualizar_vistas_auditoria()
@@ -100,6 +124,21 @@ class AdministracionModulo(ctk.CTkFrame):
 
     def actualizar_vistas_auditoria(self):
         self.vista_auditoria.cargar_auditoria(self.historial_seguridad)
+
+    def cargar_datos_usuarios(self):
+        try:
+            self.usuarios_db = db.listar_usuarios()
+        except DatabaseUnavailable as exc:
+            print(f"[SGMVC] Administración usando usuarios simulados: {exc}")
+            return False
+        except Exception as exc:
+            print(f"[SGMVC] Administración no pudo cargar usuarios: {exc}")
+            return False
+        return True
+
+    def refrescar_datos(self):
+        if self.usando_base_datos:
+            self.usuarios_db = db.listar_usuarios()
 
 if __name__ == "__main__":
     root = ctk.CTk()

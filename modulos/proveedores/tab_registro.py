@@ -1,4 +1,5 @@
 import customtkinter as ctk
+from modulos.db import repositories as db
 
 class TabRegistro(ctk.CTkFrame):
     def __init__(self, master, controller, **kwargs):
@@ -108,7 +109,14 @@ class TabRegistro(ctk.CTkFrame):
             "historial_ingresos": 0
         }
         
-        self.controller.proveedores.append(nuevo_proveedor)
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                db.crear_proveedor(nuevo_proveedor)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                return
+        else:
+            self.controller.proveedores.append(nuevo_proveedor)
         self.controller.mostrar_alerta(self.lbl_alerta, f"Éxito: Proveedor '{razon}' registrado correctamente.", "exito")
         self.limpiar_formulario()
         self.controller.actualizar_vistas_proveedores()
@@ -127,6 +135,13 @@ class TabRegistro(ctk.CTkFrame):
         proveedor["direccion"] = self.entry_direccion.get().strip()
         proveedor["ciudad"] = self.entry_ciudad.get().strip()
         proveedor["estado"] = self.seg_estado.get()
+
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                db.actualizar_proveedor(proveedor)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                return
         
         self.controller.mostrar_alerta(self.lbl_alerta, "Éxito: Proveedor actualizado correctamente.", "exito")
         self.limpiar_formulario()

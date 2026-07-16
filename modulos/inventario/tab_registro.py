@@ -1,5 +1,6 @@
 import customtkinter as ctk
 from tkinter import ttk
+from modulos.db import repositories as db
 
 class TabRegistro(ctk.CTkFrame):
     def __init__(self, master, controller, **kwargs):
@@ -19,14 +20,17 @@ class TabRegistro(ctk.CTkFrame):
         lbl_titulo_prod = ctk.CTkLabel(frame_productos, text="Registro de Productos", font=("Roboto", 18, "bold"))
         lbl_titulo_prod.grid(row=0, column=0, columnspan=2, pady=(15, 20))
         
-        self.entry_codigo = ctk.CTkEntry(frame_productos, placeholder_text="Código de Producto", width=250)
+        self.entry_codigo = ctk.CTkEntry(frame_productos, placeholder_text="Código de Producto (ej. PROD001)", width=250)
         self.entry_codigo.grid(row=1, column=0, padx=20, pady=10, sticky="w")
         
         self.entry_nombre = ctk.CTkEntry(frame_productos, placeholder_text="Nombre del Producto", width=250)
         self.entry_nombre.grid(row=1, column=1, padx=20, pady=10, sticky="w")
         
-        self.entry_desc = ctk.CTkEntry(frame_productos, placeholder_text="Descripción", width=540)
-        self.entry_desc.grid(row=2, column=0, columnspan=2, padx=20, pady=10, sticky="w")
+        self.entry_codigo_barras = ctk.CTkEntry(frame_productos, placeholder_text="Código de Barras (EAN/UPC)", width=250)
+        self.entry_codigo_barras.grid(row=2, column=0, padx=20, pady=10, sticky="w")
+
+        self.entry_desc = ctk.CTkEntry(frame_productos, placeholder_text="Descripción", width=250)
+        self.entry_desc.grid(row=2, column=1, padx=20, pady=10, sticky="w")
         
         lbl_cat_form = ctk.CTkLabel(frame_productos, text="Categoría:")
         lbl_cat_form.grid(row=3, column=0, padx=20, pady=(10,0), sticky="w")
@@ -88,6 +92,7 @@ class TabRegistro(ctk.CTkFrame):
 
     def limpiar_form_productos(self):
         self.entry_codigo.delete(0, 'end')
+        self.entry_codigo_barras.delete(0, 'end')
         self.entry_nombre.delete(0, 'end')
         self.entry_desc.delete(0, 'end')
         self.entry_costo.delete(0, 'end')
@@ -97,7 +102,10 @@ class TabRegistro(ctk.CTkFrame):
             self.combo_cat_form.set(self.controller.categorias[0]["nombre"])
 
     def guardar_producto(self):
-        codigo = self.entry_codigo.get().strip()
+        codigo = self.entry_codigo.get().strip().replace("-", "").replace(" ", "").upper()
+        codigo_barras = self.entry_codigo_barras.get().strip().replace(" ", "")
+        if not codigo_barras:
+            codigo_barras = codigo
         nombre = self.entry_nombre.get().strip()
         costo_str = self.entry_costo.get().strip()
         stock_str = self.entry_stock.get().strip()
@@ -105,6 +113,30 @@ class TabRegistro(ctk.CTkFrame):
         
         if not codigo or not nombre or not costo_str or not stock_str or not stock_min_str:
             self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: Todos los campos son obligatorios.", "error")
+            return
+
+        if len(codigo) > 13 or not codigo.isalnum():
+            self.controller.mostrar_alerta(
+                self.lbl_alerta_prod,
+                "Error: El código debe tener máximo 13 letras/números. Use PROD001, no PROD-001.",
+                "error",
+            )
+            return
+
+        if len(codigo_barras) > 50 or not codigo_barras.isalnum():
+            self.controller.mostrar_alerta(
+                self.lbl_alerta_prod,
+                "Error: El código de barras debe tener máximo 50 letras/números.",
+                "error",
+            )
+            return
+
+        if len(nombre) > 30:
+            self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: El nombre debe tener máximo 30 caracteres.", "error")
+            return
+
+        if len(self.entry_desc.get().strip()) > 50:
+            self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: La descripción debe tener máximo 50 caracteres.", "error")
             return
             
         if any(p["codigo"] == codigo for p in self.controller.productos):
@@ -119,8 +151,11 @@ class TabRegistro(ctk.CTkFrame):
             if costo <= 0:
                 self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: El Costo debe ser > 0.", "error")
                 return
-            if stock < 0 or stock_min < 0:
-                self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: Stock no puede ser negativo.", "error")
+            if stock <= 0:
+                self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: Stock inicial debe ser mayor que 0.", "error")
+                return
+            if stock_min < 0:
+                self.controller.mostrar_alerta(self.lbl_alerta_prod, "Error: Stock mínimo no puede ser negativo.", "error")
                 return
                 
         except ValueError:
@@ -129,6 +164,7 @@ class TabRegistro(ctk.CTkFrame):
             
         nuevo_prod = {
             "codigo": codigo,
+            "codigo_barras": codigo_barras,
             "nombre": nombre,
             "descripcion": self.entry_desc.get().strip(),
             "categoria": self.combo_cat_form.get(),
@@ -137,7 +173,14 @@ class TabRegistro(ctk.CTkFrame):
             "stock_minimo": stock_min
         }
         
-        self.controller.productos.append(nuevo_prod)
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                db.crear_producto(nuevo_prod)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta_prod, f"Error SQL: {exc}", "error")
+                return
+        else:
+            self.controller.productos.append(nuevo_prod)
         self.controller.mostrar_alerta(self.lbl_alerta_prod, f"Éxito: Producto '{nombre}' guardado.", "exito")
         self.limpiar_form_productos()
         
@@ -165,8 +208,15 @@ class TabRegistro(ctk.CTkFrame):
             self.controller.mostrar_alerta(self.lbl_alerta_cat, "Error: La categoría ya existe.", "error")
             return
             
-        nuevo_id = max([c["id"] for c in self.controller.categorias]) + 1 if self.controller.categorias else 1
-        self.controller.categorias.append({"id": nuevo_id, "nombre": nombre})
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                db.crear_categoria(nombre)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta_cat, f"Error SQL: {exc}", "error")
+                return
+        else:
+            nuevo_id = max([c["id"] for c in self.controller.categorias]) + 1 if self.controller.categorias else 1
+            self.controller.categorias.append({"id": nuevo_id, "nombre": nombre})
         self.entry_cat_nueva.delete(0, 'end')
         
         self.controller.mostrar_alerta(self.lbl_alerta_cat, "Éxito: Categoría creada.", "exito")
@@ -185,6 +235,14 @@ class TabRegistro(ctk.CTkFrame):
             self.controller.mostrar_mensaje_popup("Acción Denegada", f"No se puede eliminar '{cat_nombre}' porque tiene productos asociados.")
             return
             
-        self.controller.categorias = [c for c in self.controller.categorias if c["nombre"] != cat_nombre]
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                cat_id = self.tree_cats.item(selected[0])['values'][0]
+                db.eliminar_categoria(cat_id)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta_cat, f"Error SQL: {exc}", "error")
+                return
+        else:
+            self.controller.categorias = [c for c in self.controller.categorias if c["nombre"] != cat_nombre]
         self.controller.actualizar_vistas_categorias()
         self.controller.mostrar_alerta(self.lbl_alerta_cat, "Categoría eliminada.", "exito")

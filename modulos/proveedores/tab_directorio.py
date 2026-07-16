@@ -1,5 +1,6 @@
 import customtkinter as ctk
 from tkinter import ttk
+from modulos.db import repositories as db
 
 class TabDirectorio(ctk.CTkFrame):
     def __init__(self, master, controller, **kwargs):
@@ -110,5 +111,13 @@ class TabDirectorio(ctk.CTkFrame):
                 return
                 
             proveedor["estado"] = "Inactivo"
-            self.buscar_proveedores() 
+            if getattr(self.controller, "usando_base_datos", False):
+                try:
+                    db.actualizar_proveedor(proveedor)
+                    self.controller.actualizar_vistas_proveedores()
+                except Exception as exc:
+                    self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                    return
+            else:
+                self.buscar_proveedores()
             self.controller.mostrar_alerta(self.lbl_alerta, f"Proveedor '{proveedor['razon_social']}' inactivado.", "info")

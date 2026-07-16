@@ -12,10 +12,13 @@ from modulos.ventas.tab_historial import TabHistorial
 from modulos.ventas.tab_promociones import TabPromociones
 from modulos.ventas.tab_reportes import TabReportes
 from datetime import datetime
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 class VentasModulo(ctk.CTkFrame):
-    def __init__(self, master=None, **kwargs):
+    def __init__(self, master=None, usuario_actual=None, **kwargs):
         super().__init__(master, **kwargs)
+        self.usuario_actual = usuario_actual
         
         # Base de datos simulada (Mock Data) y Estado Global
         self.caja_abierta = False
@@ -51,6 +54,7 @@ class VentasModulo(ctk.CTkFrame):
             {"nombre": "10% en Lácteos", "codigo": "PROMO10L"},
             {"nombre": "$2 descuento en Arroz", "codigo": "ARROZ2"}
         ]
+        self.usando_base_datos = self.cargar_datos_desde_sql()
         
         # Títulos
         titulo_principal = ctk.CTkLabel(self, text="Sistema de Gestión - Víveres el Carrizal", font=("Roboto", 24, "bold"))
@@ -148,6 +152,35 @@ class VentasModulo(ctk.CTkFrame):
         btn = ctk.CTkButton(dialog, text="Aceptar", command=dialog.destroy, width=100)
         btn.pack()
 
+    def cargar_datos_desde_sql(self):
+        try:
+            productos = db.listar_productos()
+            clientes = db.listar_clientes()
+            ventas = db.listar_historial_ventas()
+        except DatabaseUnavailable as exc:
+            print(f"[SGMVC] Ventas usando datos simulados: {exc}")
+            return False
+        except Exception as exc:
+            print(f"[SGMVC] Ventas no pudo cargar SQL Server: {exc}")
+            return False
+
+        self.productos = productos
+        self.clientes = [
+            {"cedula": c["cedula"], "nombre": f"{c['nombres']} {c['apellidos']}".strip()}
+            for c in clientes
+            if c["estado"] == "Activo"
+        ]
+        if not any(c["cedula"] == "9999999999" for c in self.clientes):
+            self.clientes.append({"cedula": "9999999999", "nombre": "Consumidor Final"})
+        self.historial_ventas = ventas
+        return True
+
+    def refrescar_datos(self):
+        if self.usando_base_datos:
+            self.cargar_datos_desde_sql()
+            if hasattr(self, "vista_pos"):
+                self.vista_pos.actualizar_selector_clientes()
+
     # ==============================
     # COMUNICACIÓN CRUZADA
     # ==============================
@@ -157,6 +190,10 @@ class VentasModulo(ctk.CTkFrame):
         
     def actualizar_vistas_post_venta(self):
         """Llamado tras confirmar una venta. Refresca Historial y Reportes."""
+        try:
+            self.refrescar_datos()
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo refrescar ventas desde SQL Server: {exc}")
         self.vista_historial.cargar_historial(self.historial_ventas)
         self.vista_reportes.actualizar_reportes()
 

@@ -10,10 +10,13 @@ if __name__ == "__main__":
 from modulos.inventario.tab_registro import TabRegistro
 from modulos.inventario.tab_consulta import TabConsulta
 from modulos.inventario.tab_estadisticas import TabEstadisticas
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 class InventarioModulo(ctk.CTkFrame):
     def __init__(self, master=None, **kwargs):
         super().__init__(master, **kwargs)
+        self.dashboard = None  # Se asigna desde el DashboardPrincipal
         
         # Base de datos simulada (Mock Data)
         self.categorias = [
@@ -29,6 +32,7 @@ class InventarioModulo(ctk.CTkFrame):
             {"codigo": "PROD-004", "nombre": "Queso Fresco 500g", "descripcion": "Queso de mesa pasteurizado", "categoria": "Lácteos", "costo": 2.00, "stock": 12, "stock_minimo": 10},
             {"codigo": "PROD-005", "nombre": "Frijol Rojo 1kg", "descripcion": "Frijol seco", "categoria": "Granos", "costo": 1.50, "stock": 30, "stock_minimo": 15}
         ]
+        self.usando_base_datos = self.cargar_datos_desde_sql()
         
         # Título principal de la ventana
         titulo_principal = ctk.CTkLabel(self, text="Sistema de Gestión - Víveres el Carrizal", font=("Roboto", 24, "bold"))
@@ -120,19 +124,53 @@ class InventarioModulo(ctk.CTkFrame):
         btn_ok = ctk.CTkButton(dialog, text="Aceptar", command=dialog.destroy, width=100)
         btn_ok.pack()
 
+    def cargar_datos_desde_sql(self):
+        try:
+            categorias = db.listar_categorias()
+            productos = db.listar_productos()
+        except DatabaseUnavailable as exc:
+            print(f"[SGMVC] Inventario usando datos simulados: {exc}")
+            return False
+        except Exception as exc:
+            print(f"[SGMVC] Inventario no pudo cargar SQL Server: {exc}")
+            return False
+
+        self.categorias = categorias
+        self.productos = productos
+        return True
+
+    def refrescar_datos(self):
+        if self.usando_base_datos:
+            self.categorias = db.listar_categorias()
+            self.productos = db.listar_productos()
+
     # ==============================
     # COMUNICACIÓN CRUZADA
     # ==============================
     def actualizar_vistas_categorias(self):
         """Notifica a TabRegistro y TabConsulta que la lista de categorías ha cambiado."""
+        try:
+            self.refrescar_datos()
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo refrescar categorías desde SQL Server: {exc}")
         self.vista_registro.cargar_tabla_categorias()
         self.vista_registro.actualizar_combos()
         self.vista_consulta.actualizar_combos()
+        # Notificar a Ventas para que también refresque
+        if self.dashboard is not None:
+            self.dashboard.notificar_ventas_refresh()
 
     def actualizar_vistas_productos(self):
         """Notifica a TabConsulta y TabEstadisticas que el inventario ha cambiado."""
+        try:
+            self.refrescar_datos()
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo refrescar productos desde SQL Server: {exc}")
         self.vista_consulta.buscar_inventario()
         self.vista_estadisticas.actualizar_dashboard()
+        # Notificar a Ventas para que también refresque
+        if self.dashboard is not None:
+            self.dashboard.notificar_ventas_refresh()
 
 if __name__ == "__main__":
     root = ctk.CTk()

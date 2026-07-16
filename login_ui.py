@@ -1,4 +1,6 @@
 import customtkinter as ctk
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 # ─────────────────────────────────────────────
 # BASE DE DATOS DE USUARIOS DEL SISTEMA
@@ -6,9 +8,28 @@ import customtkinter as ctk
 # ─────────────────────────────────────────────
 USUARIOS_DB = [
     {"id": 1, "nombres": "Ana María",   "apellidos": "López",   "cedula": "0912345678", "usuario": "admin",         "clave": "admin123", "rol": "Administrador", "estado": "Activo"},
-    {"id": 2, "nombres": "Carlos José", "apellidos": "Pérez",   "cedula": "0987654321", "usuario": "cajero1",       "clave": "caja123",  "rol": "Cajero",        "estado": "Activo"},
+    {"id": 2, "nombres": "Carlos José", "apellidos": "Pérez",   "cedula": "0987654321", "usuario": "cajero1",       "clave": "cajero123",  "rol": "Cajero",        "estado": "Activo"},
     {"id": 3, "nombres": "Luis",        "apellidos": "Mendoza", "cedula": "0922334455", "usuario": "cajero_activo", "clave": "clave123", "rol": "Cajero",        "estado": "Activo"},
 ]
+
+
+def autenticar_usuario(user, pwd):
+    try:
+        usuario = db.autenticar_usuario(user, pwd)
+    except DatabaseUnavailable as exc:
+        print(f"[SGMVC] Login usando usuarios simulados: {exc}")
+        usuario = None
+    except Exception as exc:
+        print(f"[SGMVC] Login no pudo consultar SQL Server: {exc}")
+        usuario = None
+
+    if usuario:
+        return usuario
+
+    return next(
+        (u for u in USUARIOS_DB if u["usuario"] == user and u["clave"] == pwd),
+        None
+    )
 
 
 class LoginApp(ctk.CTk):
@@ -43,6 +64,7 @@ class LoginApp(ctk.CTk):
                 self.state('zoomed')
             except Exception:
                 pass
+        self.after(100, self._mantener_pantalla_completa)
 
         self._usuario_autenticado = None
 
@@ -50,6 +72,15 @@ class LoginApp(ctk.CTk):
         self.bind("<Return>", lambda e: self._intentar_login())
 
         self._construir_ui()
+
+    def _mantener_pantalla_completa(self):
+        try:
+            self.state("zoomed")
+        except Exception:
+            try:
+                self.attributes("-zoomed", True)
+            except Exception:
+                pass
 
     # ──────────────────────────────────────────
     # CONSTRUCCIÓN DE LA INTERFAZ
@@ -222,7 +253,7 @@ class LoginApp(ctk.CTk):
             text_color="#F39C12",
         ).pack(pady=(8, 2))
 
-        for usr, pwd, rol in [("admin", "admin123", "Administrador"), ("cajero1", "caja123", "Cajero")]:
+        for usr, pwd, rol in [("admin", "admin123", "Administrador"), ("cajero1", "cajero123", "Cajero")]:
             ctk.CTkLabel(
                 hint,
                 text=f"{usr} / {pwd}  →  {rol}",
@@ -264,10 +295,7 @@ class LoginApp(ctk.CTk):
             self.lbl_error.configure(text="⚠️ Esta cuenta ya está activa en otra terminal.")
             return
 
-        encontrado = next(
-            (u for u in USUARIOS_DB if u["usuario"] == user and u["clave"] == pwd),
-            None
-        )
+        encontrado = autenticar_usuario(user, pwd)
 
         if not encontrado:
             self.lbl_error.configure(text="Credenciales incorrectas. Verifique e intente nuevamente.")
@@ -288,21 +316,25 @@ class LoginApp(ctk.CTk):
         self.quit()       # Salir del mainloop SIN destruir — evita callbacks 'after' huérfanos
 
 
-# ──────────────────────────────────────────────
-# PUNTO DE ENTRADA DE LA APLICACIÓN
-# ──────────────────────────────────────────────
-if __name__ == "__main__":
+def iniciar_aplicacion():
+    """Ejecuta el ciclo login -> dashboard y permite volver a iniciar sesión."""
     login = LoginApp()
-    login.mainloop()  # Bloquea hasta que el usuario se autentica (quit()) o cierra la ventana
+    login.mainloop()
 
     usuario = login._usuario_autenticado
     try:
-        login.destroy()   # Destruir login DESPUÉS de que el loop terminó
+        login.destroy()
     except Exception:
         pass
 
     if usuario:
-        # Ahora sí es seguro crear un nuevo CTk y su propio mainloop
         from dashboard_principal_ui import DashboardPrincipal
         dashboard = DashboardPrincipal(usuario_actual=usuario)
         dashboard.mainloop()
+
+
+# ──────────────────────────────────────────────
+# PUNTO DE ENTRADA DE LA APLICACIÓN
+# ──────────────────────────────────────────────
+if __name__ == "__main__":
+    iniciar_aplicacion()

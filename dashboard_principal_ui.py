@@ -30,10 +30,6 @@ try:
 except ImportError:
     AdministracionModulo = ctk.CTkFrame
 
-try:
-    from modulos.usuarios.main_usuarios import UsuariosParametrosModulo
-except ImportError:
-    UsuariosParametrosModulo = ctk.CTkFrame
 
 
 # Configuración del tema
@@ -60,6 +56,7 @@ class DashboardPrincipal(ctk.CTk):
                 self.state('zoomed')
             except Exception:
                 pass
+        self.after(100, self._mantener_pantalla_completa)
 
         # Configuración del Grid Principal
         self.grid_rowconfigure(0, weight=1) # Fila principal (Sidebar + Área central)
@@ -74,13 +71,23 @@ class DashboardPrincipal(ctk.CTk):
         self.setup_sidebar()
         self.setup_area_central()
         self.setup_status_bar()
+        self.setup_inicio()
         self.instanciar_modulos()
 
         # Iniciar reloj
         self.actualizar_reloj()
 
-        # Iniciar en el primer módulo
-        self.cambiar_modulo("Ventas y Facturación")
+        # Iniciar en la pantalla de bienvenida
+        self.cambiar_modulo("Inicio")
+
+    def _mantener_pantalla_completa(self):
+        try:
+            self.state("zoomed")
+        except Exception:
+            try:
+                self.attributes("-zoomed", True)
+            except Exception:
+                pass
 
     # ==================================================
     # MENÚ LATERAL IZQUIERDO
@@ -96,14 +103,15 @@ class DashboardPrincipal(ctk.CTk):
 
         # Lista de Módulos y Botones
         opciones_menu = [
+            "Inicio",
             "Ventas y Facturación", 
             "Inventario", 
             "Clientes", 
             "Proveedores", 
-            "Administración", 
-            "Configuración"
+            "Administración"
         ]
 
+        self.menu_buttons = {}
         for i, nombre in enumerate(opciones_menu):
             btn = ctk.CTkButton(
                 self.sidebar_frame, 
@@ -116,6 +124,10 @@ class DashboardPrincipal(ctk.CTk):
                 command=lambda m=nombre: self.cambiar_modulo(m)
             )
             btn.grid(row=i+1, column=0, padx=20, pady=10, sticky="ew")
+            self.menu_buttons[nombre] = btn
+
+        if self.usuario_actual.get("rol") == "Cajero":
+            self.menu_buttons["Administración"].configure(state="disabled")
 
         # Switch de Modo Claro/Oscuro en la parte inferior
         self.switch_tema_var = ctk.StringVar(value="Oscuro")
@@ -151,6 +163,16 @@ class DashboardPrincipal(ctk.CTk):
         self.lbl_usuario = ctk.CTkLabel(self.top_bar, text=f"{icono} {nombre}  |  {rol}", font=("Roboto", 15, "bold"), text_color="#3498DB")
         self.lbl_usuario.pack(side="left", padx=20, pady=15)
 
+        self.btn_cerrar_sesion = ctk.CTkButton(
+            self.top_bar,
+            text="Cerrar sesión",
+            width=125,
+            fg_color="#E74C3C",
+            hover_color="#C0392B",
+            command=self.cerrar_sesion,
+        )
+        self.btn_cerrar_sesion.pack(side="right", padx=10, pady=8)
+
         # Reloj
         self.lbl_reloj = ctk.CTkLabel(self.top_bar, text="00:00:00", font=("Roboto", 15))
         self.lbl_reloj.pack(side="right", padx=20, pady=15)
@@ -158,6 +180,40 @@ class DashboardPrincipal(ctk.CTk):
         # Escenario (Contenedor de los módulos)
         self.workspace = ctk.CTkFrame(self.right_frame, corner_radius=10, fg_color="transparent")
         self.workspace.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
+
+    def setup_inicio(self):
+        self.inicio_frame = ctk.CTkFrame(self.workspace, fg_color="transparent")
+        self.inicio_frame.grid_columnconfigure(0, weight=1)
+        self.inicio_frame.grid_rowconfigure(0, weight=1)
+
+        panel = ctk.CTkFrame(self.inicio_frame, corner_radius=12)
+        panel.grid(row=0, column=0, padx=40, pady=40, sticky="nsew")
+
+        nombre = self.usuario_actual.get("nombres", "Usuario")
+        ctk.CTkLabel(
+            panel,
+            text=f"Bienvenido, {nombre}",
+            font=("Roboto", 32, "bold"),
+            text_color="#2ECC71",
+        ).pack(pady=(100, 12))
+        ctk.CTkLabel(
+            panel,
+            text="Sistema de Gestión de Minimarket",
+            font=("Roboto", 20),
+        ).pack(pady=5)
+        ctk.CTkLabel(
+            panel,
+            text="Víveres el Carrizal",
+            font=("Roboto", 18),
+            text_color="gray",
+        ).pack(pady=5)
+        self.lbl_inicio_fecha_hora = ctk.CTkLabel(
+            panel,
+            text="",
+            font=("Roboto", 22, "bold"),
+            text_color="#3498DB",
+        )
+        self.lbl_inicio_fecha_hora.pack(pady=35)
 
     # ==================================================
     # BARRA DE ESTADO INFERIOR
@@ -196,10 +252,10 @@ class DashboardPrincipal(ctk.CTk):
             "Inventario": InventarioModulo,
             "Clientes": ClienteModulo,
             "Proveedores": ProveedoresModulo,
-            "Administración": AdministracionModulo,
-            "Configuración": UsuariosParametrosModulo
+            "Administración": AdministracionModulo
         }
 
+        self.modulos["Inicio"] = self.inicio_frame
         for nombre, clase in mapa_clases.items():
             # Creamos la instancia pasando el workspace como master (padre)
             # Nota: Si las clases importadas fueran "ctk.CTkFrame" vacío por el ImportError,
@@ -218,11 +274,20 @@ class DashboardPrincipal(ctk.CTk):
             
             # Guardamos la instancia en el diccionario y nos aseguramos de que no esté empaquetada
             self.modulos[nombre] = instancia
+            if nombre == "Ventas y Facturación":
+                instancia.dashboard = self
+                instancia.usuario_actual = self.usuario_actual
+                instancia.vista_pos.actualizar_cajero_sesion()
+            elif nombre in ("Inventario", "Clientes"):
+                instancia.dashboard = self
 
     def cambiar_modulo(self, nombre_modulo):
         """
         Oculta el módulo activo actualmente y muestra el módulo seleccionado.
         """
+        if nombre_modulo == "Administración" and self.usuario_actual.get("rol") == "Cajero":
+            return
+
         if self.modulo_actual is not None:
             # Ocultar el módulo actual
             self.modulo_actual.pack_forget()
@@ -234,6 +299,27 @@ class DashboardPrincipal(ctk.CTk):
             nuevo_modulo.pack(fill="both", expand=True)
             self.modulo_actual = nuevo_modulo
 
+    def abrir_clientes_para_registro(self):
+        self.cambiar_modulo("Clientes")
+        clientes = self.modulos.get("Clientes")
+        if clientes is not None and hasattr(clientes, "abrir_registro"):
+            clientes.abrir_registro()
+
+    def notificar_ventas_refresh(self):
+        """Notifica al módulo de Ventas que recargue productos y clientes desde la BD."""
+        ventas = self.modulos.get("Ventas y Facturación")
+        if ventas is not None and hasattr(ventas, "refrescar_datos"):
+            try:
+                ventas.refrescar_datos()
+            except Exception as exc:
+                print(f"[SGMVC] No se pudo refrescar Ventas desde el dashboard: {exc}")
+
+    def cerrar_sesion(self):
+        """Cierra el dashboard actual y devuelve al login."""
+        self.destroy()
+        from login_ui import iniciar_aplicacion
+        iniciar_aplicacion()
+
     # ==================================================
     # UTILIDADES
     # ==================================================
@@ -242,6 +328,8 @@ class DashboardPrincipal(ctk.CTk):
         tz_ecuador = timezone(timedelta(hours=-5))
         hora_actual = datetime.now(tz_ecuador).strftime("%H:%M:%S")
         self.lbl_reloj.configure(text=f"🕐 {hora_actual}")
+        fecha_hora = datetime.now(tz_ecuador).strftime("%d/%m/%Y  |  %H:%M:%S")
+        self.lbl_inicio_fecha_hora.configure(text=fecha_hora)
         # Programar la próxima actualización en 1000ms (1 segundo)
         self.after(1000, self.actualizar_reloj)
 

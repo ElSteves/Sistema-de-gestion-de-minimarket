@@ -1,6 +1,7 @@
 import customtkinter as ctk
 from tkinter import ttk
 from tkinter import messagebox
+from modulos.db import repositories as db
 
 class TabListado(ctk.CTkFrame):
     def __init__(self, master, controller, **kwargs):
@@ -146,5 +147,12 @@ class TabListado(ctk.CTkFrame):
         if usuario:
             nuevo_estado = self.switch_var.get()
             usuario["estado"] = nuevo_estado
+            if getattr(self.controller, "usando_base_datos", False):
+                try:
+                    db.actualizar_estado_usuario(usuario["id"], nuevo_estado)
+                    self.controller.refrescar_datos()
+                except Exception as exc:
+                    messagebox.showerror("Error SQL", str(exc))
+                    return
             self.cargar_empleados_tabla()
             self.tree_empleados.selection_set(str(item_id))

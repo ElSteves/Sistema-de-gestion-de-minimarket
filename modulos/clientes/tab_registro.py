@@ -1,5 +1,25 @@
 import customtkinter as ctk
+from modulos.db import repositories as db
 
+
+def cedula_ecuatoriana_valida(cedula):
+    """Valida una cédula ecuatoriana con su dígito verificador."""
+    if len(cedula) != 10 or not cedula.isdigit():
+        return False
+
+    provincia = int(cedula[:2])
+    tercer_digito = int(cedula[2])
+    if not 1 <= provincia <= 24 or not 0 <= tercer_digito <= 5:
+        return False
+
+    suma = 0
+    for posicion, caracter in enumerate(cedula[:9], start=1):
+        digito = int(caracter)
+        valor = digito * 2 if posicion % 2 == 1 else digito
+        suma += valor - 9 if valor >= 10 else valor
+
+    verificador = (10 - (suma % 10)) % 10
+    return verificador == int(cedula[-1])
 class TabRegistro(ctk.CTkFrame):
     def __init__(self, master, controller, **kwargs):
         super().__init__(master, fg_color="transparent", **kwargs)
@@ -25,6 +45,14 @@ class TabRegistro(ctk.CTkFrame):
         # Campos de texto
         self.entry_cedula = ctk.CTkEntry(form_frame, placeholder_text="Número de Cédula / RUC", width=350)
         self.entry_cedula.grid(row=1, column=0, columnspan=2, padx=10, pady=10)
+
+        self.btn_validar_cedula = ctk.CTkButton(
+            form_frame,
+            text="Validar",
+            width=90,
+            command=self.validar_cedula,
+        )
+        self.btn_validar_cedula.grid(row=1, column=2, padx=(0, 10), pady=10)
         
         self.entry_nombres = ctk.CTkEntry(form_frame, placeholder_text="Nombres", width=170)
         self.entry_nombres.grid(row=2, column=0, padx=(10, 5), pady=10)
@@ -79,6 +107,7 @@ class TabRegistro(ctk.CTkFrame):
         self.entry_correo.delete(0, 'end')
         self.entry_direccion.delete(0, 'end')
         self.switch_estado.select()
+        self.lbl_alerta.configure(text="")
         self.btn_registrar.configure(state="normal")
         self.btn_guardar.configure(state="disabled")
         
@@ -101,6 +130,23 @@ class TabRegistro(ctk.CTkFrame):
         self.btn_registrar.configure(state="disabled")
         self.btn_guardar.configure(state="normal")
 
+    def validar_cedula(self):
+        cedula = self.entry_cedula.get().strip()
+        if cedula_ecuatoriana_valida(cedula):
+            self.controller.mostrar_alerta(
+                self.lbl_alerta,
+                "Cédula válida.",
+                "exito",
+            )
+            return True
+
+        self.controller.mostrar_alerta(
+            self.lbl_alerta,
+            "Cédula inválida. Verifique los 10 dígitos y el dígito verificador.",
+            "error",
+        )
+        return False
+
     def registrar_cliente(self):
         cedula = self.entry_cedula.get().strip()
         nombres = self.entry_nombres.get().strip()
@@ -110,8 +156,8 @@ class TabRegistro(ctk.CTkFrame):
             self.controller.mostrar_alerta(self.lbl_alerta, "Error: Cédula, Nombres y Apellidos son obligatorios.", "error")
             return
             
-        if not cedula.isdigit() or len(cedula) != 10:
-             self.controller.mostrar_alerta(self.lbl_alerta, "Error: Formato de cédula ecuatoriana inválido (10 dígitos).", "error")
+        if not cedula_ecuatoriana_valida(cedula):
+             self.controller.mostrar_alerta(self.lbl_alerta, "Error: La cédula ecuatoriana no es válida.", "error")
              return
             
         if any(c["cedula"] == cedula for c in self.controller.clientes):
@@ -129,8 +175,14 @@ class TabRegistro(ctk.CTkFrame):
             "facturas": 0
         }
         
-        # Añadir al controlador y actualizar vistas
-        self.controller.clientes.append(nuevo_cliente)
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                db.crear_cliente(nuevo_cliente)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                return
+        else:
+            self.controller.clientes.append(nuevo_cliente)
         self.controller.mostrar_alerta(self.lbl_alerta, "¡Cliente registrado con éxito!", "exito")
         self.limpiar_formulario()
         self.controller.actualizar_tablas()
@@ -149,6 +201,13 @@ class TabRegistro(ctk.CTkFrame):
         cliente["correo"] = self.entry_correo.get().strip()
         cliente["direccion"] = self.entry_direccion.get().strip()
         cliente["estado"] = "Activo" if self.switch_estado.get() == 1 else "Inactivo"
+
+        if getattr(self.controller, "usando_base_datos", False):
+            try:
+                db.actualizar_cliente(cliente)
+            except Exception as exc:
+                self.controller.mostrar_alerta(self.lbl_alerta, f"Error SQL: {exc}", "error")
+                return
         
         self.controller.mostrar_alerta(self.lbl_alerta, "Cambios guardados correctamente.", "exito")
         self.limpiar_formulario()

@@ -10,10 +10,13 @@ if __name__ == "__main__":
 from modulos.clientes.tab_registro import TabRegistro
 from modulos.clientes.tab_listado import TabListado
 from modulos.clientes.tab_historial import TabHistorial
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 class ClienteModulo(ctk.CTkFrame):
     def __init__(self, master=None, **kwargs):
         super().__init__(master, **kwargs)
+        self.dashboard = None  # Se asigna desde el DashboardPrincipal
         
         # Base de datos simulada compartida (Mock Data)
         self.clientes = [
@@ -29,6 +32,7 @@ class ClienteModulo(ctk.CTkFrame):
             {"cedula": "1712345678", "fecha": "2023-10-20", "tipo": "Nota de Venta", "numero": "001-001-000000167", "monto": "$5.00"},
             {"cedula": "0923456789", "fecha": "2023-09-10", "tipo": "Factura", "numero": "001-001-000000089", "monto": "$150.00"}
         ]
+        self.usando_base_datos = self.cargar_datos_desde_sql()
         
         # UI Base
         titulo_principal = ctk.CTkLabel(self, text="Sistema de Gestión - Víveres el Carrizal", font=("Roboto", 24, "bold"))
@@ -86,14 +90,43 @@ class ClienteModulo(ctk.CTkFrame):
             label.configure(text_color="#3498DB")
         self.after(3500, lambda: label.configure(text=""))
 
+    def cargar_datos_desde_sql(self):
+        try:
+            self.clientes = db.listar_clientes()
+            self.compras = db.listar_compras_cliente()
+        except DatabaseUnavailable as exc:
+            print(f"[SGMVC] Clientes usando datos simulados: {exc}")
+            return False
+        except Exception as exc:
+            print(f"[SGMVC] Clientes no pudo cargar SQL Server: {exc}")
+            return False
+        return True
+
+    def refrescar_datos(self):
+        if self.usando_base_datos:
+            self.clientes = db.listar_clientes()
+            self.compras = db.listar_compras_cliente()
+
     def actualizar_tablas(self):
         """Llamado desde TabRegistro cuando se crea o actualiza un cliente"""
+        try:
+            self.refrescar_datos()
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo refrescar clientes desde SQL Server: {exc}")
         self.vista_listado.cargar_tabla_clientes(self.clientes)
+        # Notificar a Ventas para que también refresque
+        if self.dashboard is not None:
+            self.dashboard.notificar_ventas_refresh()
 
     def editar_cliente(self, cliente):
         """Llamado desde TabListado para enviar datos a TabRegistro"""
         self.tabview.set("Registro y Modificación")
         self.vista_registro.cargar_datos_para_edicion(cliente)
+
+    def abrir_registro(self):
+        """Abre el formulario limpio para registrar un nuevo cliente."""
+        self.tabview.set("Registro y Modificación")
+        self.vista_registro.limpiar_formulario()
 
     def notificar_cliente_seleccionado(self, cedula, nombres, apellidos):
         """Llamado desde TabListado para actualizar el estado de TabHistorial"""

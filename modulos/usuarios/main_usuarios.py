@@ -10,6 +10,8 @@ from modulos.usuarios.vista_login import VistaLogin
 from modulos.usuarios.tab_registro import TabRegistro
 from modulos.usuarios.tab_listado import TabListado
 from modulos.usuarios.tab_config import TabConfig
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 class UsuariosParametrosModulo(ctk.CTkFrame):
     def __init__(self, master=None, **kwargs):
@@ -17,9 +19,10 @@ class UsuariosParametrosModulo(ctk.CTkFrame):
 
         self.usuarios_db = [
             {"id": 1, "nombres": "Ana María", "apellidos": "López", "cedula": "0912345678", "usuario": "admin", "clave": "admin123", "rol": "Administrador", "estado": "Activo"},
-            {"id": 2, "nombres": "Carlos José", "apellidos": "Pérez", "cedula": "0987654321", "usuario": "cajero1", "clave": "caja123", "rol": "Cajero", "estado": "Activo"},
+            {"id": 2, "nombres": "Carlos José", "apellidos": "Pérez", "cedula": "0987654321", "usuario": "cajero1", "clave": "cajero123", "rol": "Cajero", "estado": "Activo"},
             {"id": 3, "nombres": "Luis", "apellidos": "Mendoza", "cedula": "0922334455", "usuario": "cajero_activo", "clave": "clave123", "rol": "Cajero", "estado": "Activo"}
         ]
+        self.usando_base_datos = self.cargar_datos_desde_sql()
         
         self.usuario_actual = None
 
@@ -88,7 +91,14 @@ class UsuariosParametrosModulo(ctk.CTkFrame):
             self.vista_login.lbl_login_error.configure(text="⚠️ Error: Esta cuenta ya se encuentra activa en otra terminal.")
             return
 
-        usuario_encontrado = next((u for u in self.usuarios_db if u["usuario"] == user and u["clave"] == pwd), None)
+        if self.usando_base_datos:
+            try:
+                usuario_encontrado = db.autenticar_usuario(user, pwd)
+            except Exception as exc:
+                self.vista_login.lbl_login_error.configure(text=f"Error SQL: {exc}")
+                return
+        else:
+            usuario_encontrado = next((u for u in self.usuarios_db if u["usuario"] == user and u["clave"] == pwd), None)
 
         if usuario_encontrado:
             if usuario_encontrado["estado"] != "Activo":
@@ -126,6 +136,21 @@ class UsuariosParametrosModulo(ctk.CTkFrame):
         
         self.main_frame.pack_forget()
         self.login_frame.pack(fill="both", expand=True)
+
+    def cargar_datos_desde_sql(self):
+        try:
+            self.usuarios_db = db.listar_usuarios()
+        except DatabaseUnavailable as exc:
+            print(f"[SGMVC] Usuarios usando datos simulados: {exc}")
+            return False
+        except Exception as exc:
+            print(f"[SGMVC] Usuarios no pudo cargar SQL Server: {exc}")
+            return False
+        return True
+
+    def refrescar_datos(self):
+        if self.usando_base_datos:
+            self.usuarios_db = db.listar_usuarios()
 
 if __name__ == "__main__":
     root = ctk.CTk()

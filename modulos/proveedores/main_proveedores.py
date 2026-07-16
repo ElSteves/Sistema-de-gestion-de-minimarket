@@ -10,6 +10,8 @@ if __name__ == "__main__":
 from modulos.proveedores.tab_registro import TabRegistro
 from modulos.proveedores.tab_directorio import TabDirectorio
 from modulos.proveedores.tab_historial import TabHistorial
+from modulos.db.connection import DatabaseUnavailable
+from modulos.db import repositories as db
 
 class ProveedoresModulo(ctk.CTkFrame):
     def __init__(self, master=None, **kwargs):
@@ -29,6 +31,7 @@ class ProveedoresModulo(ctk.CTkFrame):
             {"ruc": "0990004196001", "fecha": "2023-10-10", "producto": "Cerveza Pilsener 600ml", "cantidad": 200, "comprobante": "FAC-005-001-98765"},
             {"ruc": "1790013510001", "fecha": "2023-09-28", "producto": "Leche La Lechera 1L", "cantidad": 60, "comprobante": "FAC-002-001-45678"}
         ]
+        self.usando_base_datos = self.cargar_datos_desde_sql()
         
         # UI Base
         titulo_principal = ctk.CTkLabel(self, text="Sistema de Gestión - Víveres el Carrizal", font=("Roboto", 24, "bold"))
@@ -105,10 +108,31 @@ class ProveedoresModulo(ctk.CTkFrame):
         ctk.CTkLabel(dialog, text=mensaje, font=("Roboto", 14), wraplength=350).pack(pady=10)
         ctk.CTkButton(dialog, text="Entendido", command=dialog.destroy, width=100).pack(pady=10)
 
+    def cargar_datos_desde_sql(self):
+        try:
+            self.proveedores = db.listar_proveedores()
+            self.abastecimientos = db.listar_abastecimientos()
+        except DatabaseUnavailable as exc:
+            print(f"[SGMVC] Proveedores usando datos simulados: {exc}")
+            return False
+        except Exception as exc:
+            print(f"[SGMVC] Proveedores no pudo cargar SQL Server: {exc}")
+            return False
+        return True
+
+    def refrescar_datos(self):
+        if self.usando_base_datos:
+            self.proveedores = db.listar_proveedores()
+            self.abastecimientos = db.listar_abastecimientos()
+
     # ==============================
     # COMUNICACIÓN CRUZADA
     # ==============================
     def actualizar_vistas_proveedores(self):
+        try:
+            self.refrescar_datos()
+        except Exception as exc:
+            print(f"[SGMVC] No se pudo refrescar proveedores desde SQL Server: {exc}")
         self.vista_directorio.buscar_proveedores()
         self.vista_historial.actualizar_combo_proveedores()
         
